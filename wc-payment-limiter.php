@@ -2,12 +2,13 @@
 /**
  * Plugin Name: WooCommerce Order Payment Limiter
  * Description: Automatically cancels WooCommerce orders after a configurable number of failed payment attempts. Supports official WooCommerce Stripe and Payment Plugins for Stripe WooCommerce.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: OpenWPClub
  * Author URI: https://openwpclub.com/
  * Requires at least: 5.0
  * Tested up to: 7.1.4
  * Requires PHP: 7.4
+ * Requires Plugins: woocommerce
  * WC requires at least: 5.0
  * WC tested up to: 11.2.2
  * License: GPL v2 or later
@@ -22,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('WC_PAYMENT_LIMITER_VERSION', '1.0.0');
+define('WC_PAYMENT_LIMITER_VERSION', '1.0.1');
 define('WC_PAYMENT_LIMITER_PLUGIN_FILE', __FILE__);
 define('WC_PAYMENT_LIMITER_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('WC_PAYMENT_LIMITER_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -56,18 +57,13 @@ class WC_Payment_Limiter {
      * Constructor
      */
     private function __construct() {
-        $this->init_hooks();
         $this->load_options();
-    }
-    
-    /**
-     * Initialize hooks
-     */
-    private function init_hooks() {
-        add_action('plugins_loaded', array($this, 'init_plugin'));
         add_action('init', array($this, 'load_textdomain'));
-        register_activation_hook(__FILE__, array($this, 'activate'));
-        register_deactivation_hook(__FILE__, array($this, 'deactivate'));
+        // The instance is created on plugins_loaded, so WooCommerce is loaded
+        // by now. Hooking init_plugin to plugins_loaded from here would never
+        // run it: WordPress does not call callbacks added to the priority it
+        // is running.
+        $this->init_plugin();
     }
     
     /**
@@ -98,6 +94,10 @@ class WC_Payment_Limiter {
         
         // Generic WooCommerce payment failure (fallback)
         add_action('woocommerce_payment_failed', array($this, 'handle_generic_payment_failure'), 10, 1);
+        
+        // Reset the counters once the order is paid
+        add_action('woocommerce_payment_complete', array($this, 'reset_payment_attempts'));
+        add_action('woocommerce_order_status_completed', array($this, 'reset_payment_attempts'));
     }
     
     /**
@@ -133,7 +133,12 @@ class WC_Payment_Limiter {
             return;
         }
         
-        $this->process_payment_failure($order, 'stripe_official', $error);
+        // The Stripe gateway passes the exception it caught: only its message
+        // belongs in the order note, not the stack trace its string form has.
+        if ($error instanceof Throwable) {
+            $error = method_exists($error, 'getLocalizedMessage') ? $error->getLocalizedMessage() : $error->getMessage();
+        }
+        $this->process_payment_failure($order, 'stripe_official', is_scalar($error) ? (string) $error : '');
     }
     
     /**
@@ -207,7 +212,8 @@ class WC_Payment_Limiter {
         
         // Add order note for this attempt
         $note = sprintf(
-            __('Payment attempt %d of %d failed (%s). Error: %s', 'wc-payment-limiter'),
+            /* translators: 1: attempt number, 2: maximum attempts, 3: payment gateway, 4: error message */
+            __('Payment attempt %1$d of %2$d failed (%3$s). Error: %4$s', 'wc-payment-limiter'),
             $attempt_count,
             $max_attempts,
             $this->get_gateway_display_name($gateway_type),
@@ -229,7 +235,8 @@ class WC_Payment_Limiter {
         $custom_note = $this->options['custom_note'];
         
         $cancel_note = $custom_note ?: sprintf(
-            __('Order automatically cancelled after %d failed payment attempts using %s gateway.', 'wc-payment-limiter'),
+            /* translators: 1: number of failed attempts, 2: payment gateway */
+            __('Order automatically cancelled after %1$d failed payment attempts using %2$s gateway.', 'wc-payment-limiter'),
             $attempt_count,
             $this->get_gateway_display_name($gateway_type)
         );
@@ -357,12 +364,17 @@ class WC_Payment_Limiter {
      * Validate options
      */
     public function validate_options($input) {
+        $input = is_array($input) ? $input : array();
         $validated = array();
         
-        $validated['max_attempts'] = max(0, intval($input['max_attempts']));
+        $validated['max_attempts'] = max(0, intval($input['max_attempts'] ?? 0));
         $validated['enable_logging'] = !empty($input['enable_logging']);
-        $validated['cancel_status'] = sanitize_text_field($input['cancel_status']);
-        $validated['custom_note'] = sanitize_textarea_field($input['custom_note']);
+        // Only a registered order status: update_status() with an unknown one
+        // would leave the order unchanged.
+        $status = sanitize_key($input['cancel_status'] ?? 'cancelled');
+        $known = array_map(function ($key) { return substr($key, 0, 3) === 'wc-' ? substr($key, 3) : $key; }, array_keys(wc_get_order_statuses()));
+        $validated['cancel_status'] = in_array($status, $known, true) ? $status : 'cancelled';
+        $validated['custom_note'] = sanitize_textarea_field($input['custom_note'] ?? '');
         $validated['reset_attempts_on_success'] = !empty($input['reset_attempts_on_success']);
         
         return $validated;
@@ -372,12 +384,9 @@ class WC_Payment_Limiter {
      * Admin page
      */
     public function admin_page() {
-        if (isset($_POST['submit'])) {
-            $this->options = get_option('wc_payment_limiter_options');
-        }
         ?>
         <div class="wrap">
-            <h1><?php _e('WooCommerce Payment Limiter Settings', 'wc-payment-limiter'); ?></h1>
+            <h1><?php esc_html_e('WooCommerce Payment Limiter Settings', 'wc-payment-limiter'); ?></h1>
             
             <form method="post" action="options.php">
                 <?php settings_fields('wc_payment_limiter_options'); ?>
@@ -385,20 +394,20 @@ class WC_Payment_Limiter {
                 <table class="form-table">
                     <tr>
                         <th scope="row">
-                            <label for="max_attempts"><?php _e('Maximum Payment Attempts', 'wc-payment-limiter'); ?></label>
+                            <label for="max_attempts"><?php esc_html_e('Maximum Payment Attempts', 'wc-payment-limiter'); ?></label>
                         </th>
                         <td>
                             <input type="number" id="max_attempts" name="wc_payment_limiter_options[max_attempts]" 
                                    value="<?php echo esc_attr($this->options['max_attempts']); ?>" min="0" max="10" />
                             <p class="description">
-                                <?php _e('Set to 0 to disable automatic order cancellation. Maximum recommended: 10.', 'wc-payment-limiter'); ?>
+                                <?php esc_html_e('Set to 0 to disable automatic order cancellation. Maximum recommended: 10.', 'wc-payment-limiter'); ?>
                             </p>
                         </td>
                     </tr>
                     
                     <tr>
                         <th scope="row">
-                            <label for="cancel_status"><?php _e('Order Status After Cancellation', 'wc-payment-limiter'); ?></label>
+                            <label for="cancel_status"><?php esc_html_e('Order Status After Cancellation', 'wc-payment-limiter'); ?></label>
                         </th>
                         <td>
                             <select id="cancel_status" name="wc_payment_limiter_options[cancel_status]">
@@ -415,31 +424,31 @@ class WC_Payment_Limiter {
                     
                     <tr>
                         <th scope="row">
-                            <label for="custom_note"><?php _e('Custom Cancellation Note', 'wc-payment-limiter'); ?></label>
+                            <label for="custom_note"><?php esc_html_e('Custom Cancellation Note', 'wc-payment-limiter'); ?></label>
                         </th>
                         <td>
                             <textarea id="custom_note" name="wc_payment_limiter_options[custom_note]" 
                                       rows="3" cols="50"><?php echo esc_textarea($this->options['custom_note']); ?></textarea>
                             <p class="description">
-                                <?php _e('Leave empty to use the default cancellation message.', 'wc-payment-limiter'); ?>
+                                <?php esc_html_e('Leave empty to use the default cancellation message.', 'wc-payment-limiter'); ?>
                             </p>
                         </td>
                     </tr>
                     
                     <tr>
-                        <th scope="row"><?php _e('Additional Settings', 'wc-payment-limiter'); ?></th>
+                        <th scope="row"><?php esc_html_e('Additional Settings', 'wc-payment-limiter'); ?></th>
                         <td>
                             <fieldset>
                                 <label>
                                     <input type="checkbox" name="wc_payment_limiter_options[enable_logging]" 
                                            value="1" <?php checked($this->options['enable_logging']); ?> />
-                                    <?php _e('Enable detailed logging', 'wc-payment-limiter'); ?>
+                                    <?php esc_html_e('Enable detailed logging', 'wc-payment-limiter'); ?>
                                 </label>
                                 <br><br>
                                 <label>
                                     <input type="checkbox" name="wc_payment_limiter_options[reset_attempts_on_success]" 
                                            value="1" <?php checked($this->options['reset_attempts_on_success']); ?> />
-                                    <?php _e('Reset attempt counter on successful payment', 'wc-payment-limiter'); ?>
+                                    <?php esc_html_e('Reset attempt counter on successful payment', 'wc-payment-limiter'); ?>
                                 </label>
                             </fieldset>
                         </td>
@@ -451,25 +460,21 @@ class WC_Payment_Limiter {
             
             <hr>
             
-            <h2><?php _e('Supported Payment Gateways', 'wc-payment-limiter'); ?></h2>
+            <h2><?php esc_html_e('Supported Payment Gateways', 'wc-payment-limiter'); ?></h2>
             <ul>
-                <li><strong><?php _e('Official WooCommerce Stripe Gateway', 'wc-payment-limiter'); ?></strong> - 
-                    <?php echo $this->is_plugin_active('woocommerce-gateway-stripe/woocommerce-gateway-stripe.php') ? 
-                        '<span style="color: green;">' . __('Active', 'wc-payment-limiter') . '</span>' : 
-                        '<span style="color: red;">' . __('Not Active', 'wc-payment-limiter') . '</span>'; ?>
+                <li><strong><?php esc_html_e('Official WooCommerce Stripe Gateway', 'wc-payment-limiter'); ?></strong> - 
+                    <?php $this->render_plugin_status('woocommerce-gateway-stripe/woocommerce-gateway-stripe.php'); ?>
                 </li>
-                <li><strong><?php _e('Payment Plugins for Stripe WooCommerce', 'wc-payment-limiter'); ?></strong> - 
-                    <?php echo $this->is_plugin_active('woo-stripe-payment/stripe-payments-woocommerce.php') ? 
-                        '<span style="color: green;">' . __('Active', 'wc-payment-limiter') . '</span>' : 
-                        '<span style="color: red;">' . __('Not Active', 'wc-payment-limiter') . '</span>'; ?>
+                <li><strong><?php esc_html_e('Payment Plugins for Stripe WooCommerce', 'wc-payment-limiter'); ?></strong> - 
+                    <?php $this->render_plugin_status('woo-stripe-payment/stripe-payments-woocommerce.php'); ?>
                 </li>
             </ul>
             
             <?php if ($this->options['enable_logging']): ?>
             <hr>
-            <h2><?php _e('Recent Log Entries', 'wc-payment-limiter'); ?></h2>
+            <h2><?php esc_html_e('Recent Log Entries', 'wc-payment-limiter'); ?></h2>
             <p>
-                <em><?php _e('Check WooCommerce > Status > Logs for detailed payment limiter logs.', 'wc-payment-limiter'); ?></em>
+                <em><?php esc_html_e('Check WooCommerce > Status > Logs for detailed payment limiter logs.', 'wc-payment-limiter'); ?></em>
             </p>
             <?php endif; ?>
         </div>
@@ -479,15 +484,22 @@ class WC_Payment_Limiter {
     /**
      * Check if plugin is active
      */
-    private function is_plugin_active($plugin_path) {
-        return is_plugin_active($plugin_path);
+    private function render_plugin_status($plugin_path) {
+        if (!function_exists('is_plugin_active')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+        if (is_plugin_active($plugin_path)) {
+            echo '<span style="color: green;">' . esc_html__('Active', 'wc-payment-limiter') . '</span>';
+        } else {
+            echo '<span style="color: red;">' . esc_html__('Not Active', 'wc-payment-limiter') . '</span>';
+        }
     }
     
     /**
      * Add action links
      */
     public function add_action_links($links) {
-        $settings_link = '<a href="' . admin_url('admin.php?page=wc-payment-limiter') . '">' . __('Settings', 'wc-payment-limiter') . '</a>';
+        $settings_link = '<a href="' . esc_url(admin_url('admin.php?page=wc-payment-limiter')) . '">' . esc_html__('Settings', 'wc-payment-limiter') . '</a>';
         array_unshift($links, $settings_link);
         return $links;
     }
@@ -500,43 +512,13 @@ class WC_Payment_Limiter {
     }
     
     /**
-     * Activation hook
-     */
-    public function activate() {
-        // Set default options
-        if (!get_option('wc_payment_limiter_options')) {
-            $defaults = array(
-                'max_attempts' => 3,
-                'enable_logging' => true,
-                'cancel_status' => 'cancelled',
-                'custom_note' => '',
-                'reset_attempts_on_success' => true
-            );
-            update_option('wc_payment_limiter_options', $defaults);
-        }
-        
-        // Hook to reset attempts on successful payment
-        add_action('woocommerce_payment_complete', array($this, 'reset_payment_attempts'));
-        add_action('woocommerce_order_status_completed', array($this, 'reset_payment_attempts'));
-    }
-    
-    /**
-     * Deactivation hook
-     */
-    public function deactivate() {
-        // Remove hooks
-        remove_action('woocommerce_payment_complete', array($this, 'reset_payment_attempts'));
-        remove_action('woocommerce_order_status_completed', array($this, 'reset_payment_attempts'));
-    }
-    
-    /**
      * WooCommerce missing notice
      */
     public function woocommerce_missing_notice() {
         ?>
         <div class="notice notice-error">
             <p>
-                <?php _e('WooCommerce Payment Limiter requires WooCommerce to be installed and active.', 'wc-payment-limiter'); ?>
+                <?php esc_html_e('WooCommerce Payment Limiter requires WooCommerce to be installed and active.', 'wc-payment-limiter'); ?>
             </p>
         </div>
         <?php
@@ -554,14 +536,27 @@ function wc_payment_limiter_init() {
 add_action('plugins_loaded', 'wc_payment_limiter_init');
 
 /**
- * Check for WooCommerce on activation
+ * Save the default settings on activation. WooCommerce itself is required by
+ * the Requires Plugins header.
  */
 register_activation_hook(__FILE__, function() {
-    if (!class_exists('WooCommerce')) {
-        wp_die(
-            __('This plugin requires WooCommerce to be installed and active.', 'wc-payment-limiter'),
-            __('Plugin Activation Error', 'wc-payment-limiter'),
-            array('back_link' => true)
-        );
+    if (!get_option('wc_payment_limiter_options')) {
+        update_option('wc_payment_limiter_options', array(
+            'max_attempts' => 3,
+            'enable_logging' => true,
+            'cancel_status' => 'cancelled',
+            'custom_note' => '',
+            'reset_attempts_on_success' => true
+        ));
+    }
+});
+
+/**
+ * The plugin reads and writes orders only through WC_Order, so it works with
+ * High-Performance Order Storage.
+ */
+add_action('before_woocommerce_init', function() {
+    if (class_exists('\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil')) {
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', __FILE__, true);
     }
 });
