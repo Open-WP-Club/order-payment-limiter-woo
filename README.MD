@@ -30,9 +30,9 @@ Automatically cancels WooCommerce orders after failed payment attempts.
 
 ## Requirements
 
-- WordPress 5.0+
+- WordPress 6.8+
 - WooCommerce 5.0+
-- PHP 7.4+
+- PHP 8.2+
 - One of the supported Stripe plugins
 
 ## Hooks
