@@ -5,9 +5,9 @@
  * Version: 1.0.1
  * Author: OpenWPClub
  * Author URI: https://openwpclub.com/
- * Requires at least: 5.0
+ * Requires at least: 6.8
  * Tested up to: 7.1.4
- * Requires PHP: 7.4
+ * Requires PHP: 8.2
  * Requires Plugins: woocommerce
  * WC requires at least: 5.0
  * WC tested up to: 11.2.2
@@ -15,6 +15,7 @@
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: wc-payment-limiter
  * Domain Path: /languages
+ * Plugin URI: https://github.com/Open-WP-Club/order-payment-limiter-woo
  */
 
 // Prevent direct access
