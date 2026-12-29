@@ -359,6 +359,15 @@ class WC_Payment_Limiter {
      */
     public function register_settings() {
         register_setting('wc_payment_limiter_options', 'wc_payment_limiter_options', array($this, 'validate_options'));
+        register_setting(
+            'wc_payment_limiter_options',
+            'wc_payment_limiter_keep_data',
+            array(
+                'type'              => 'string',
+                'default'           => 'no',
+                'sanitize_callback' => static fn( $value ) => 'yes' === $value ? 'yes' : 'no',
+            )
+        );
     }
     
     /**
@@ -452,6 +461,16 @@ class WC_Payment_Limiter {
                                     <?php esc_html_e('Reset attempt counter on successful payment', 'wc-payment-limiter'); ?>
                                 </label>
                             </fieldset>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Uninstall', 'wc-payment-limiter' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wc_payment_limiter_keep_data" value="yes" <?php checked( 'yes', get_option( 'wc_payment_limiter_keep_data' ) ); ?> />
+                                <?php esc_html_e( 'Keep data when the plugin is deleted', 'wc-payment-limiter' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'When unticked, deleting the plugin from the Plugins screen also removes its settings and data.', 'wc-payment-limiter' ); ?></p>
                         </td>
                     </tr>
                 </table>
