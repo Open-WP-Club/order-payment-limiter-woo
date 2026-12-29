@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WooCommerce Order Payment Limiter
  * Description: Automatically cancels WooCommerce orders after a configurable number of failed payment attempts. Supports official WooCommerce Stripe and Payment Plugins for Stripe WooCommerce.
- * Version: 1.0.1
+ * Version: 1.1.0
  * Author: OpenWPClub
  * Author URI: https://openwpclub.com/
  * Requires at least: 6.8
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('WC_PAYMENT_LIMITER_VERSION', '1.0.1');
+define('WC_PAYMENT_LIMITER_VERSION', '1.1.0');
 define('WC_PAYMENT_LIMITER_PLUGIN_FILE', __FILE__);
 define('WC_PAYMENT_LIMITER_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('WC_PAYMENT_LIMITER_PLUGIN_URL', plugin_dir_url(__FILE__));
