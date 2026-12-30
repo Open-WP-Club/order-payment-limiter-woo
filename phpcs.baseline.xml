@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpcs-baseline version="3.13.6">
+<violation file="wc-payment-limiter.php" sniff="Universal.Files.SeparateFunctionsFromOO.Mixed" signature="5327fb33d3ba7d877f7a7ea0927bc415a800a6f9"/>
+<violation file="wc-payment-limiter.php" sniff="WordPress.Files.FileName.InvalidClassFileName" signature="3d54fbc170cb22072be380291f59cb1031f54870"/>
+<violation file="wc-payment-limiter.php" sniff="WordPress.WP.Capabilities.Unknown" signature="9327dea82d521b8bdb29f776cb21d521b0e75b6b"/>
+</phpcs-baseline>
+

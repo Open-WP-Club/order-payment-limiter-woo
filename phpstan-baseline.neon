@@ -1,0 +1,13 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Function wc_get_order not found\.$#'
+			identifier: function.notFound
+			count: 2
+			path: wc-payment-limiter.php
+
+		-
+			message: '#^Function wc_get_order_statuses not found\.$#'
+			identifier: function.notFound
+			count: 2
+			path: wc-payment-limiter.php

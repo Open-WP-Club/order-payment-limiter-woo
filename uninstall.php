@@ -29,7 +29,12 @@ function wc_payment_limiter_uninstall_site() {
 }
 
 if ( is_multisite() ) {
-	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $wc_payment_limiter_site_id ) {
+	foreach ( get_sites(
+		array(
+			'fields' => 'ids',
+			'number' => 0,
+		)
+	) as $wc_payment_limiter_site_id ) {
 		switch_to_blog( $wc_payment_limiter_site_id );
 		wc_payment_limiter_uninstall_site();
 		restore_current_blog();
