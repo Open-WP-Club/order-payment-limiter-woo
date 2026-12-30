@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<ruleset name="wc-payment-limiter">
+	<description>Coding standard for wc-payment-limiter: the shared Open WP Club rules.</description>
+
+	<file>wc-payment-limiter.php</file>
+	<file>uninstall.php</file>
+
+	<rule ref="OpenWPClub"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="wc-payment-limiter"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="wc_payment_limiter"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>
